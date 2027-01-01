@@ -5,6 +5,7 @@
 //! target controller|dongle
 //! base-len N / base-sha256 H     the stock image the patch applies to (padded with 0xFF up to `size`)
 //! size N / result-sha256 H       the patched image
+//! previous-sha256 H              optional, added by hand: an image an earlier release installed, still recognised as ours
 //! <flash address> <length> <sha256 of the original bytes> <new bytes, hex>
 //! ```
 
@@ -44,6 +45,8 @@ pub struct Patch {
     pub base_sha: [u8; 32],
     pub size: usize,
     pub result_sha: [u8; 32],
+    /// Images earlier releases installed.
+    pub previous: Vec<[u8; 32]>,
     pub edits: Vec<Edit>,
 }
 
@@ -70,7 +73,15 @@ impl Patch {
             edits.push(Edit { addr, orig_sha: sha256(&padded[i..j]), new: new[i..j].to_vec() });
             i = j;
         }
-        Ok(Patch { target: target.into(), base_len: stock.len(), base_sha: sha256(stock), size: new.len(), result_sha: sha256(new), edits })
+        Ok(Patch {
+            target: target.into(),
+            base_len: stock.len(),
+            base_sha: sha256(stock),
+            size: new.len(),
+            result_sha: sha256(new),
+            previous: vec![],
+            edits,
+        })
     }
 
     /// The patch file text, in the format `parse` reads.
@@ -83,6 +94,9 @@ impl Patch {
             self.size,
             hex(&self.result_sha)
         );
+        for h in &self.previous {
+            out += &format!("previous-sha256 {}\n", hex(h));
+        }
         for e in &self.edits {
             out += &format!("{:#x} {} {} {}\n", e.addr, e.new.len(), hex(&e.orig_sha), hex(&e.new));
         }
@@ -91,7 +105,7 @@ impl Patch {
 
     pub fn parse(text: &str) -> Result<Patch> {
         let (mut target, mut base_len, mut base_sha, mut size, mut result_sha) = (None, None, None, None, None);
-        let mut edits = vec![];
+        let (mut previous, mut edits) = (vec![], vec![]);
         for line in text.lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()) {
             let w: Vec<&str> = line.split_whitespace().collect();
             match w.as_slice() {
@@ -100,6 +114,10 @@ impl Patch {
                 ["base-sha256", h] => base_sha = hash(h),
                 ["size", n] => size = n.parse().ok(),
                 ["result-sha256", h] => result_sha = hash(h),
+                ["previous-sha256", h] => match hash(h) {
+                    Some(h) => previous.push(h),
+                    None => bail!("Bad patch line: {line}"),
+                },
                 [addr, len, orig, new] => {
                     let addr = addr.strip_prefix("0x").and_then(|a| u32::from_str_radix(a, 16).ok());
                     let (orig, new) = (hash(orig), unhex(new));
@@ -115,7 +133,7 @@ impl Patch {
         }
         match (target, base_len, base_sha, size, result_sha) {
             (Some(target), Some(base_len), Some(base_sha), Some(size), Some(result_sha)) if base_len <= size => {
-                Ok(Patch { target, base_len, base_sha, size, result_sha, edits })
+                Ok(Patch { target, base_len, base_sha, size, result_sha, previous, edits })
             }
             _ => bail!("The patch file is incomplete."),
         }
@@ -170,7 +188,15 @@ pub(crate) mod tests {
             out.push(Edit { addr: *addr, orig_sha: sha256(&padded[lo..lo + bytes.len()]), new: bytes.to_vec() });
             new[lo..lo + bytes.len()].copy_from_slice(bytes);
         }
-        Patch { target: "t".into(), base_len: stock.len(), base_sha: sha256(stock), size, result_sha: sha256(&new), edits: out }
+        Patch {
+            target: "t".into(),
+            base_len: stock.len(),
+            base_sha: sha256(stock),
+            size,
+            result_sha: sha256(&new),
+            previous: vec![],
+            edits: out,
+        }
     }
 
     #[test]
@@ -233,7 +259,9 @@ pub(crate) mod tests {
         let p = Patch::diff("t", 0x6000, &stock, &new).unwrap();
         let spans: Vec<_> = p.edits.iter().map(|e| (e.addr, e.new.len())).collect();
         assert_eq!(spans, [(0x6003, 3), (0x600A, 1), (0x6040, 2), (0x6043, 1)], "unchanged bytes between runs are left out");
+        let p = Patch { previous: vec![[7; 32]], ..p };
         let q = Patch::parse(&p.to_text()).unwrap();
+        assert_eq!(q.previous, p.previous);
         assert_eq!(q.apply(0x6000, &stock).unwrap(), new);
         assert!(Patch::diff("t", 0x6000, &stock, &stock[..8]).is_err());
         assert!(Patch::diff("t", 0xFFFF_FFFF, &[0, 0], &[0, 1]).is_err(), "address overflow is an error, not a wrap");

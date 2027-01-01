@@ -42,7 +42,7 @@ pub struct Ctx<'a> {
 pub enum FwState {
     /// 8BitDo's original firmware, by hash.
     Stock,
-    /// This app's battery firmware, by hash.
+    /// This app's custom firmware, by hash: the current one or one an earlier release installed.
     Battery,
     Unknown,
 }
@@ -241,7 +241,7 @@ fn version(record: &[u8]) -> Option<u8> {
 fn classify(p: &Patch, bank: &[u8]) -> FwState {
     if bank.len() != p.size {
         FwState::Unknown
-    } else if sha256(bank) == p.result_sha {
+    } else if sha256(bank) == p.result_sha || p.previous.contains(&sha256(bank)) {
         FwState::Battery
     } else if sha256(&bank[..p.base_len]) == p.base_sha && bank[p.base_len..].iter().all(|b| *b == 0xFF) {
         FwState::Stock
@@ -266,7 +266,7 @@ fn find_stock(p: &Patch, k: Kind, cur: &[u8], backups: &[Backup]) -> Option<Vec<
 fn describe(s: FwState) -> &'static str {
     match s {
         FwState::Stock => "8BitDo's original firmware",
-        FwState::Battery => "the battery firmware",
+        FwState::Battery => "the custom firmware",
         FwState::Unknown => "firmware this app doesn't recognise",
     }
 }
@@ -514,7 +514,7 @@ fn plan(ctx: &Ctx, dev: &mut Dev, k: Kind, goal: Goal, given_stock: Option<&[u8]
         })
     };
     let (target, what) = match goal {
-        Goal::Install => (p.apply(bank(k).0, &stock()?)?, format!("This installs the battery firmware on the {}.", name(k))),
+        Goal::Install => (p.apply(bank(k).0, &stock()?)?, format!("This installs the custom firmware on the {}.", name(k))),
         Goal::RestoreOriginal => {
             let mut t = stock()?;
             t.resize(p.size, 0xFF);
@@ -540,7 +540,7 @@ fn plan(ctx: &Ctx, dev: &mut Dev, k: Kind, goal: Goal, given_stock: Option<&[u8]
     Ok(Plan { target, cur: snap.bank, unit: snap.unit, summary })
 }
 
-/// Install the battery firmware, or restore. Without `write` it only checks and says what it would do.
+/// Install the custom firmware, or restore. Without `write` it only checks and says what it would do.
 /// `stock` is the original controller firmware if the caller downloaded it (see `fetch`).
 pub fn change(ctx: &Ctx, k: Kind, goal: Goal, write: bool, stock: Option<&[u8]>) -> Result<Report> {
     change_for(ctx, k, goal, write, stock, &Expect::default())

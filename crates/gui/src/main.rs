@@ -1,5 +1,5 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
-//! 8BitDo Ultimate 2C battery tool: a small GPUI front end over bd2c-core. All checks live in the core; this window only
+//! bd2c: a small GPUI front end over bd2c-core. All checks live in the core; this window only
 //! asks it to check first, shows what a write would do, and writes after an explicit second click.
 
 use bd2c_core::device::Mode;
@@ -31,9 +31,26 @@ const GOOD: u32 = 0xa1c181;
 const WARN: u32 = 0xdfc184;
 const BAD: u32 = 0xd07277;
 
-const DISCLAIMER: &str = "This app rewrites the firmware of your 8BitDo Ultimate 2C controller (firmware 1.09) and its 2.4 GHz dongle (firmware 1.03) so the battery level reaches your system. \
+const DISCLAIMER: &str = "This app rewrites the firmware of your 8BitDo Ultimate 2C controller (firmware 1.09) and its 2.4 GHz dongle (firmware 1.03) so they gain the features listed below. \
 It never touches the bootloader, so a failed write can be undone with Restore, and it checks a backup of the very device first. Still, it comes with NO WARRANTY, probably voids \
 your warranty, breaks 8BitDo's own apps while installed, and is not affiliated with 8BitDo. Use it at your own risk.";
+
+/// What Install changes, in plain words. Keep it in step with `patches/` (built by `firmware/*/build.py`).
+const CONTROLLER_CHANGES: &[&str] = &[
+    "Sends its battery percentage to the dongle.",
+    "Battery percentage follows a measured discharge, so it is closer to the time left.",
+    "Home ring blinks slowly while charging and quickly at 6 % or less.",
+    "Short vibration when charging starts, long when it is full, two short ones at 1 %.",
+    "L4 + R4 together change the brightness of the Home ring.",
+    "By USB cable, the name no longer shows \"8BitDo\" twice on Linux.",
+    "Adds adjustable settings (dead zones, triggers, vibration, button mapping) for arithon-f's toolkit. They start at 8BitDo's defaults and this app doesn't change them.",
+];
+const DONGLE_CHANGES: &[&str] = &[
+    "Reports the controller's battery percentage to your system. No driver needed.",
+    "Passes L4, R4 and Square in spare bytes of the gamepad report; most games ignore them.",
+    "The name no longer shows \"8BitDo\" twice on Linux.",
+    "Removes a mouse the dongle announced but never used.",
+];
 
 type Progress = Arc<Mutex<(String, u64, u64)>>;
 
@@ -85,7 +102,7 @@ fn kind_name(k: Option<Kind>) -> &'static str {
 fn state_name(s: Option<FwState>) -> &'static str {
     match s {
         Some(FwState::Stock) => "original firmware",
-        Some(FwState::Battery) => "battery firmware installed",
+        Some(FwState::Battery) => "custom firmware installed",
         Some(FwState::Unknown) => "firmware not recognised",
         None => "firmware not read",
     }
@@ -366,12 +383,16 @@ impl Render for Tool {
                     let version = s.version.map(|v| format!(", firmware {:.2}", f64::from(v) / 100.0)).unwrap_or_default();
                     let staged = if s.staged_update { " A firmware update is staged." } else { "" };
                     div().flex().items_start().gap_2().child(div().pt_1p5().child(dot(color))).child(
-                        div().flex().flex_col().child(div().text_sm().child(format!("{} ({mode})", kind_name(s.kind)))).child(
-                            div().text_xs().text_color(rgb(MUTED)).child(match s.state {
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(div().text_sm().child(format!("{} ({mode})", kind_name(s.kind))))
+                            .child(div().text_xs().text_color(rgb(MUTED)).child(match s.state {
                                 None => s.note.clone(),
                                 st => format!("{}{version}. Backups of this unit: {}.{staged}", state_name(st), s.backups),
-                            }),
-                        ),
+                            })),
                     )
                 })
                 .collect()
@@ -397,7 +418,7 @@ impl Render for Tool {
                     .bg(rgb(TITLE_BAR))
                     .border_b_1()
                     .border_color(rgb(BORDER))
-                    .child(div().font_weight(FontWeight::MEDIUM).child("8BitDo Ultimate 2C battery tool"))
+                    .child(div().font_weight(FontWeight::MEDIUM).child("bd2c: 8BitDo Ultimate 2C custom firmware"))
                     .child(button("refresh", "Refresh", idle, Style::Subtle, cx, Tool::refresh)),
             )
             // content
@@ -445,7 +466,7 @@ impl Render for Tool {
                         ),
                     )
                     .child(panel("Device").child(body().child(
-                        div().flex().items_start().justify_between().gap_3().child(div().flex().flex_col().gap_2().children(devices)).when(
+                        div().flex().items_start().justify_between().gap_3().child(div().flex_1().min_w_0().flex().flex_col().gap_2().children(devices)).when(
                             warning.is_some(),
                             |d| {
                                 d.child(
@@ -472,7 +493,7 @@ impl Render for Tool {
                                 .flex_wrap()
                                 .gap_2()
                                 .p_3()
-                                .child(button("install", "Install battery firmware", idle && has_target, Style::Primary, cx, move |this, cx| {
+                                .child(button("install", "Install custom firmware", idle && has_target, Style::Primary, cx, move |this, cx| {
                                     this.check(kind, Goal::Install, Expect::default(), cx)
                                 }))
                                 .child(button(
@@ -527,7 +548,19 @@ impl Render for Tool {
                     })
                     .when_some(self.message.clone(), |d, (bad, text)| {
                         d.child(callout(if bad { BAD } else { GOOD }).child(div().child(text)))
-                    }),
+                    })
+                    .child(panel("What Install changes").child(body().children(
+                        [(Kind::Controller, CONTROLLER_CHANGES), (Kind::Dongle, DONGLE_CHANGES)]
+                            .into_iter()
+                            .filter(|(k, _)| target.is_none_or(|t| t.0 == *k))
+                            .map(|(k, changes)| {
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .child(div().text_sm().child(kind_name(Some(k))))
+                                    .children(changes.iter().map(|c| div().text_xs().text_color(rgb(MUTED)).child(format!("• {c}"))))
+                            }),
+                    ))),
             )
             // status bar
             .child(
@@ -580,7 +613,7 @@ fn main() {
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(TitlebarOptions { title: Some("8BitDo Ultimate 2C battery tool".into()), ..Default::default() }),
+                titlebar: Some(TitlebarOptions { title: Some("bd2c".into()), ..Default::default() }),
                 ..Default::default()
             },
             |window, cx| {

@@ -354,6 +354,22 @@ fn ensure_backup_takes_nothing_for_two_devices_or_a_staged_update() {
 }
 
 #[test]
+fn firmware_of_an_earlier_release_is_recognised_and_upgraded() {
+    let mut e = env("d-upgrade", |f| vec![dongle_dev(&f.d_stock)]);
+    e.store.save("dongle", &e.flash(0)).unwrap(); // the stock image, kept from the first install
+    let (base, size) = (d::BASE as usize, d::SIZE);
+    let current = e.f.patches.dongle.apply(d::BASE, &e.f.d_stock).unwrap();
+    let mut earlier = current.clone();
+    earlier[0x9000] ^= 1;
+    e.with(0, |dev| dev.flash[base..base + size].copy_from_slice(&earlier));
+    assert!(flow::change(&e.ctx(true), Kind::Dongle, Goal::Install, true, None).is_err(), "unknown firmware is refused");
+    e.f.patches.dongle.previous.push(patch::sha256(&earlier));
+    assert_eq!(flow::scan(&e.ctx(false)).unwrap()[0].state, Some(FwState::Battery));
+    assert!(flow::change(&e.ctx(true), Kind::Dongle, Goal::Install, true, None).unwrap().wrote);
+    assert_eq!(e.flash(0)[base..base + size], current[..]);
+}
+
+#[test]
 fn backup_must_be_of_the_same_unit() {
     let e = env("c-unit", |f| vec![controller_dev(f, &f.c_stock, 109)]);
     let mut other = e.flash(0);
@@ -408,7 +424,7 @@ fn controller_restore_original_and_backup() {
     let a = &e.flash(0)[c::BASE as usize..c::APP_END as usize];
     assert_eq!(a, &padded(&e.f.c_stock, c::APP_SIZE)[..]);
 
-    // The newest backup holds the battery firmware: restoring it brings that back.
+    // The newest backup holds the custom firmware: restoring it brings that back.
     let r = flow::change(&e.ctx(true), Kind::Controller, Goal::RestoreBackup, true, None).unwrap();
     assert!(r.wrote);
     assert_eq!(&e.flash(0)[c::BASE as usize..c::APP_END as usize], &modded[c::BASE as usize..c::APP_END as usize]);
@@ -416,7 +432,7 @@ fn controller_restore_original_and_backup() {
 
 #[test]
 fn controller_needs_stock_from_somewhere() {
-    // Only battery firmware in the device and in its backup, and nothing in bank B.
+    // Only custom firmware in the device and in its backup, and nothing in bank B.
     let e = env("c-needstock", |f| {
         let img = f.patches.controller.apply(c::BASE, &f.c_stock).unwrap();
         let mut d = controller_dev(f, &img, 109);

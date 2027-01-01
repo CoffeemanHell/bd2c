@@ -1,6 +1,6 @@
 [package]
 name = "bd2c-core"
-description = "Safe battery-reporting firmware installer for the 8BitDo Ultimate 2C Wireless controller and dongle"
+description = "Safe custom firmware installer for the 8BitDo Ultimate 2C Wireless controller and dongle"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

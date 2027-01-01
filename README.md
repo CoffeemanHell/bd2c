@@ -1,17 +1,37 @@
-# 8BitDo Ultimate 2C battery tool
+# bd2c
 
-Installs custom firmware on the **8BitDo Ultimate 2C Wireless** controller (firmware 1.09) and its **2.4 GHz dongle**
-(firmware 1.03), so the controller's battery level shows up in your operating system as a normal HID battery when you
-play over the dongle. Linux and Windows, Rust + [GPUI](https://www.gpui.rs/). The original firmware can be put back
-while you still have the backup (the dongle's original comes only from it: keep `bd2c-data/`).
+Custom firmware installer for the **8BitDo Ultimate 2C Wireless** controller (firmware 1.09) and its **2.4 GHz dongle**
+(firmware 1.03). Linux and Windows, Rust + [GPUI](https://www.gpui.rs/). The original firmware can be put back while you
+still have the backup (the dongle's original comes only from it: keep `bd2c-data/`).
 
 > **Use at your own risk.** No warranty. Flashing probably voids your warranty and breaks 8BitDo's own apps while the
 > custom firmware is installed. Not affiliated with or endorsed by 8BitDo.
 
+## What it changes
+
+Controller:
+
+- Sends its battery percentage to the dongle.
+- The battery percentage follows a measured discharge, so it is closer to the time left.
+- The Home ring blinks slowly while charging and quickly at 6 % or less.
+- It vibrates briefly when charging starts, longer when it is full, and twice at 1 %.
+- L4 + R4 together change the brightness of the Home ring.
+- By USB cable, the name no longer shows "8BitDo" twice on Linux.
+- Adds adjustable settings (dead zones, triggers, vibration, button mapping) for
+  [arithon-f's toolkit](https://github.com/arithon-f/8bitdo-ultimate-2c-toolkit). They start at 8BitDo's defaults and
+  this app doesn't change them.
+
+Dongle:
+
+- Reports the controller's battery percentage to your system as a normal HID battery. No driver needed.
+- Passes L4, R4 and Square in spare bytes of the gamepad report; most games ignore them.
+- The name no longer shows "8BitDo" twice on Linux.
+- Removes a mouse the dongle announced but never used.
+
 ## Use
 
 1. Connect **one** device: the controller by USB cable, or the dongle alone with the controller turned off.
-2. Tick the disclaimer and press **Install battery firmware**. The app backs the device up first if it has no backup,
+2. Tick the disclaimer and press **Install custom firmware**. The app backs the device up first if it has no backup,
    checks, and shows what it would change. **Write it** is a second, explicit click.
 3. To undo: **Restore original firmware**, or **Restore latest backup** (it skips backups whose firmware the app doesn't
    recognise; for those use **Restore original firmware**).
