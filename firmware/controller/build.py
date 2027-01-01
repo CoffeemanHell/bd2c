@@ -31,6 +31,11 @@ put(0xc8f0, bytes.fromhex("11080450"), tramp)
 put(0x18280, bytes(40), shim)
 put(0x182a8, bytes(16), idle)
 put(0xd19e, bytes.fromhex("32582b58"), tramp2)
+# USB product string by cable: drop "8BitDo", which the manufacturer string already says (see firmware/dongle/build.py).
+OLD, NEW = "8BitDo Ultimate 2C Wireless Controller", "Ultimate 2C Wireless Controller"
+old, new = (bytes([2 + 2 * len(n), 3]) + n.encode("utf-16-le") for n in (OLD, NEW))
+put(0x1792c, old, new + bytes(len(old) - len(new)))
+put(0xe91c, bytes([len(old), 0xa3]), bytes([len(new), 0xa3]))   # tmovs r3,#len in the GET_DESCRIPTOR(string) handler
 for k in keys:
     for e in R.RECIPES[k].edits:
         for lo, hi in ((0x18280, 0x182b8), (0xc8f0, 0xc8f4), (0xd19e, 0xd1a2)):

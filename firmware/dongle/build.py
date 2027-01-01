@@ -39,6 +39,13 @@ put(0xf460, old_desc, new_desc + bytes(166 - LEN))
 put(0xf269, b"\xa6", bytes([LEN]))                   # HID class descriptor wDescriptorLength (low byte)
 put(0xdacc, bytes.fromhex("a6a3"), bytes([LEN, 0xa3]))  # tmovs r3,#len in the GET_DESCRIPTOR(report) handler
 
+# 3. USB product string of the connected mode: drop "8BitDo". Linux and KDE show "<manufacturer> <product>", and the
+#    manufacturer is already "8BitDo". (Blanking the manufacturer doesn't help: KDE then takes it from the udev database.)
+OLD, NEW = "8BitDo Ultimate 2C Wireless Controller", "Ultimate 2C Wireless Controller"
+old, new = (bytes([2 + 2 * len(n), 3]) + n.encode("utf-16-le") for n in (OLD, NEW))
+put(0xf144, old, new + bytes(len(old) - len(new)))
+put(0xdbc4, bytes([len(old), 0xa3]), bytes([len(new), 0xa3]))   # tmovs r3,#len in the GET_DESCRIPTOR(string) handler
+
 out = here / "dongle-bankA-battery.bin"
 out.write_bytes(bank)
 print(f"shim {len(shim)} B, descriptor {LEN} B, changed bytes {sum(a != b for a, b in zip(stock, bank))}")
